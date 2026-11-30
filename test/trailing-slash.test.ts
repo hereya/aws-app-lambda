@@ -27,10 +27,20 @@ function event(
 
 describe('resolveStripTrailingSlash', () => {
   it('only the string true turns it on', () => {
-    assert.equal(resolveStripTrailingSlash(undefined, false), false);
-    assert.equal(resolveStripTrailingSlash('', false), false);
-    assert.equal(resolveStripTrailingSlash('false', false), false);
-    assert.equal(resolveStripTrailingSlash(' true ', false), true);
+    assert.equal(resolveStripTrailingSlash(undefined, false), undefined);
+    assert.equal(resolveStripTrailingSlash('', false), undefined);
+    assert.equal(resolveStripTrailingSlash('false', false), undefined);
+    assert.deepEqual(resolveStripTrailingSlash(' true ', false), { exclude: [] });
+    assert.deepEqual(resolveStripTrailingSlash('true', false, ' /app/*, /keep/ '), {
+      exclude: ['/app/*', '/keep/'],
+    });
+  });
+
+  it('validates the exclusions', () => {
+    assert.throws(() => resolveStripTrailingSlash(undefined, false, '/app/*'), /is not 'true'/);
+    for (const bad of ['app/', '/a b/', '/a*/b', '/a/?x', '*']) {
+      assert.throws(() => resolveStripTrailingSlash('true', false, bad), /not an absolute path/);
+    }
   });
 
   it('refuses isSpa=true', () => {
@@ -43,7 +53,7 @@ describe('viewer-request without stripTrailingSlash', () => {
   it('the function code is unchanged', () => {
     for (const isSpa of [false, true]) {
       assert.equal(
-        buildCloudFrontFunctionCode({ domain: DOMAIN, isSpa, stripTrailingSlash: false }),
+        buildCloudFrontFunctionCode({ domain: DOMAIN, isSpa, stripTrailingSlash: undefined }),
         buildCloudFrontFunctionCode({ domain: DOMAIN, isSpa }),
       );
     }
@@ -52,13 +62,13 @@ describe('viewer-request without stripTrailingSlash', () => {
 
 describe('viewer-request with stripTrailingSlash', () => {
   const variants: Array<[string, Parameters<typeof buildCloudFrontFunctionCode>[0]]> = [
-    ['alone', { domain: DOMAIN, isSpa: false, stripTrailingSlash: true }],
+    ['alone', { domain: DOMAIN, isSpa: false, stripTrailingSlash: { exclude: [] } }],
     [
       'with notFoundPage and redirects',
       {
         domain: DOMAIN,
         isSpa: false,
-        stripTrailingSlash: true,
+        stripTrailingSlash: { exclude: [] },
         notFound: { page: '/404.html', knownPaths: ['/', '/404', '/en', '/en/terms'] },
         redirects: parseRedirects('/old-page -> /en'),
       },
@@ -127,7 +137,7 @@ describe('viewer-request with stripTrailingSlash', () => {
       buildCloudFrontFunctionCode({
         domain: DOMAIN,
         isSpa: false,
-        stripTrailingSlash: true,
+        stripTrailingSlash: { exclude: [] },
         redirects: parseRedirects('/old-page -> /en'),
       }),
     );
@@ -135,11 +145,27 @@ describe('viewer-request with stripTrailingSlash', () => {
     assert.equal(res.headers.location.value, '/en?a=1');
   });
 
+  it('leaves excluded paths alone', () => {
+    const handler = load(
+      buildCloudFrontFunctionCode({
+        domain: DOMAIN,
+        isSpa: false,
+        stripTrailingSlash: resolveStripTrailingSlash('true', false, '/app/*, /keep/'),
+      }),
+    );
+    assert.equal(handler(event('/app/')).uri, '/app/index.html');
+    assert.equal(handler(event('/app/link/')).uri, '/app/link/index.html');
+    assert.equal(handler(event('/keep/')).uri, '/keep/index.html');
+    assert.equal(handler(event('/keep/sub/')).headers.location.value, '/keep/sub');
+    assert.equal(handler(event('/apples/')).headers.location.value, '/apples');
+    assert.equal(handler(event('/app')).uri, '/app/index.html');
+  });
+
   it('defines queryString once when combined with redirects', () => {
     const code = buildCloudFrontFunctionCode({
       domain: DOMAIN,
       isSpa: false,
-      stripTrailingSlash: true,
+      stripTrailingSlash: { exclude: [] },
       redirects: parseRedirects('/old-page -> /en'),
     });
     assert.equal(code.match(/function queryString\(/g)?.length, 1);

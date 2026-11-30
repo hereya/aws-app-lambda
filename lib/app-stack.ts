@@ -169,6 +169,7 @@ export class AppStack extends cdk.Stack {
     const stripTrailingSlash = resolveStripTrailingSlash(
       process.env['stripTrailingSlash'],
       isSpa,
+      process.env['stripTrailingSlashExclude'],
     );
 
     // Migration support — when truthy (default), create a sibling Lambda that

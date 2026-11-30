@@ -9,6 +9,7 @@ import { buildSpaEdgeBlock, buildSpaEdgePrelude, SpaEdgeOptions } from './spa';
 import {
   buildTrailingSlashBlock,
   buildTrailingSlashPrelude,
+  TrailingSlashOptions,
 } from './trailing-slash';
 
 /**
@@ -188,7 +189,7 @@ export function buildCloudFrontFunctionCode(opts: {
   notFound?: NotFoundOptions;
   redirects?: RedirectRule[];
   spaEdge?: SpaEdgeOptions;
-  stripTrailingSlash?: boolean;
+  stripTrailingSlash?: TrailingSlashOptions;
 }): string {
   const { domain, isSpa, notFound, spaEdge, stripTrailingSlash } = opts;
   const redirects = opts.redirects ?? [];
@@ -200,7 +201,7 @@ export function buildCloudFrontFunctionCode(opts: {
     buildRedirectPrelude(redirects) +
     (notFound ? buildNotFoundPrelude(notFound) : '') +
     (spaEdge ? buildSpaEdgePrelude(spaEdge) : '') +
-    (stripTrailingSlash ? buildTrailingSlashPrelude(redirects.length > 0) : '');
+    (stripTrailingSlash ? buildTrailingSlashPrelude(stripTrailingSlash, redirects.length > 0) : '');
   const notFoundBlock = notFound
     ? `
   // 1b. Unknown page -> the site's not-found page (status set at viewer-response)

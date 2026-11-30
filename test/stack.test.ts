@@ -252,6 +252,16 @@ describe('stack with stripTrailingSlash', () => {
     assert.deepEqual(code({ stripTrailingSlash: 'false' }), code({}));
   });
 
+  it('inlines the exclusions', () => {
+    const t = synth({
+      hereyaProjectRootDir: makeProject(SITE),
+      stripTrailingSlash: 'true',
+      stripTrailingSlashExclude: '/app/*',
+    });
+    const codes = functions(t).map((f) => f.Properties.FunctionCode as string);
+    assert.ok(codes.some((c) => c.includes('var TS_KEEP_PREFIXES = ["/app/"];')));
+  });
+
   it('refuses isSpa=true', () => {
     assert.throws(
       () =>

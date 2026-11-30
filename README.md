@@ -50,6 +50,7 @@ Single CDK stack that provisions a fullstack app's runtime + delivery on AWS:
 | `notFoundPage` | no | — | URI of the site's not-found page in the frontend build (e.g. `/404.html`). Unknown page paths are served that page with status **404** instead of S3's `403 AccessDenied`. Multi-page builds only (refused with `isSpa=true`). **Absent = no change** |
 | `redirects` | no | — | Comma-separated `from -> to` pairs of paths answered with a **301** at the edge, query string kept (e.g. `/old-page -> /, /en/old-page -> /en`). Refused at synth if a source is still a page of the build, the root, a loop or a chain. **Absent = no change** |
 | `stripTrailingSlash` | no | — | `true`: a GET/HEAD for a path ending in `/` (root excepted) gets a **301** to the same path without it, query string kept, so `/docs/` and `/docs` are not indexed as duplicates. Static behavior only; multi-page builds only (refused with `isSpa=true`). See [One URL per page](#one-url-per-page-striptrailingslash). **Absent = no change** |
+| `stripTrailingSlashExclude` | no | — | With `stripTrailingSlash=true`: comma-separated exact paths (`/app/`) or prefixes ending in `*` (`/app/*`) left alone, e.g. a PWA whose scope is `/app/`. **Absent = every trailing-slash path redirects** |
 
 ## Deploy-time migrations — when do they actually run?
 
@@ -349,6 +350,17 @@ stripTrailingSlash: "true"
 - Backend paths (`/api/*`, `/mcp`, `/oauth/*`, `/.well-known/*`, and any
   `viewerCountryPaths`) are never redirected: their behaviors do not run the
   function. A trailing-slash API path reaches the backend as sent.
+- `stripTrailingSlashExclude` keeps some paths as they are: an exact path
+  (`/app/`) or a prefix ending in `*` (`/app/*`), matched on the URI as
+  sent. Use it for a section whose URLs are built on the slash — an
+  installed PWA whose manifest `scope`/`start_url` and service-worker scope
+  are `/app/`: redirecting `/app/` to `/app` would take the page out of
+  its own scope.
+
+  ```yaml
+  stripTrailingSlash: "true"
+  stripTrailingSlashExclude: "/app/*"
+  ```
 - Refused with `isSpa=true`: an SPA serves `/dir/` from `dir/index.html` but
   `/dir` from the app shell, so the redirect would change the page served.
 
