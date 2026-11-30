@@ -6,6 +6,10 @@ import {
   RedirectRule,
 } from './redirects';
 import { buildSpaEdgeBlock, buildSpaEdgePrelude, SpaEdgeOptions } from './spa';
+import {
+  buildTrailingSlashBlock,
+  buildTrailingSlashPrelude,
+} from './trailing-slash';
 
 /**
  * CloudFront Functions caps the code of one function at 10 KB. The guard sits
@@ -173,6 +177,7 @@ function legacyRewrite(isSpa: boolean): string {
 /**
  * Viewer-request function of the default (static) behaviour.
  * Logic order: 1) www→apex 301, 1a) permanent redirects (opt-in),
+ * 1a') trailing slash → 301 without it (opt-in, GET/HEAD),
  * 1b) unknown page → notFoundPage (opt-in),
  * 2) URL rewrite (SPA or MPA), or with `spaEdge` the SPA fallback that
  *    replaces the distribution-wide error responses (see lib/spa.ts).
@@ -183,8 +188,9 @@ export function buildCloudFrontFunctionCode(opts: {
   notFound?: NotFoundOptions;
   redirects?: RedirectRule[];
   spaEdge?: SpaEdgeOptions;
+  stripTrailingSlash?: boolean;
 }): string {
-  const { domain, isSpa, notFound, spaEdge } = opts;
+  const { domain, isSpa, notFound, spaEdge, stripTrailingSlash } = opts;
   const redirects = opts.redirects ?? [];
   // CloudFront Functions (JS_2_0) — runs at viewer-request. No async, no env.
   // With `notFound` and `redirects` absent, every insertion is an empty
@@ -193,7 +199,8 @@ export function buildCloudFrontFunctionCode(opts: {
   const prelude =
     buildRedirectPrelude(redirects) +
     (notFound ? buildNotFoundPrelude(notFound) : '') +
-    (spaEdge ? buildSpaEdgePrelude(spaEdge) : '');
+    (spaEdge ? buildSpaEdgePrelude(spaEdge) : '') +
+    (stripTrailingSlash ? buildTrailingSlashPrelude(redirects.length > 0) : '');
   const notFoundBlock = notFound
     ? `
   // 1b. Unknown page -> the site's not-found page (status set at viewer-response)
@@ -217,7 +224,7 @@ function handler(event) {
       headers: { location: { value: 'https://${domain}' + uri } }
     };
   }
-${buildRedirectBlock(redirects)}${notFoundBlock}${spaEdge ? buildSpaEdgeBlock() : legacyRewrite(isSpa)}`;
+${buildRedirectBlock(redirects)}${stripTrailingSlash ? buildTrailingSlashBlock() : ''}${notFoundBlock}${spaEdge ? buildSpaEdgeBlock() : legacyRewrite(isSpa)}`;
 }
 
 /**

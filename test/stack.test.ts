@@ -232,3 +232,35 @@ describe('stack with redirects', () => {
     );
   });
 });
+
+describe('stack with stripTrailingSlash', () => {
+  it('adds the redirect to the viewer-request function', () => {
+    const t = synth({
+      hereyaProjectRootDir: makeProject(SITE),
+      notFoundPage: '/404.html',
+      stripTrailingSlash: 'true',
+    });
+    const codes = functions(t).map((f) => f.Properties.FunctionCode as string);
+    assert.ok(codes.some((c) => c.includes('function trailingSlashTarget(')));
+  });
+
+  it('absent or false = the function code is unchanged', () => {
+    const code = (env: Record<string, string>) =>
+      functions(synth({ hereyaProjectRootDir: makeProject(SITE), ...env }))
+        .map((f) => f.Properties.FunctionCode as string)
+        .sort();
+    assert.deepEqual(code({ stripTrailingSlash: 'false' }), code({}));
+  });
+
+  it('refuses isSpa=true', () => {
+    assert.throws(
+      () =>
+        synth({
+          hereyaProjectRootDir: makeProject(SITE),
+          isSpa: 'true',
+          stripTrailingSlash: 'true',
+        }),
+      /cannot be combined with isSpa=true/,
+    );
+  });
+});
