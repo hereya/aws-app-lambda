@@ -40,6 +40,7 @@ import {
   resolveSpaEdgeRewrite,
   SpaEdgeOptions,
 } from './spa';
+import { resolveStripTrailingSlash } from './trailing-slash';
 
 export class AppStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
@@ -158,6 +159,17 @@ export class AppStack extends cdk.Stack {
       distExists(frontendDistDir)
         ? collectKnownPagePaths(frontendDistDir)
         : undefined,
+    );
+
+    // One canonical URL per page — OPT-IN (see lib/trailing-slash.ts). A
+    // path ending in '/' (root excepted) gets a 301 to the same path without
+    // it, GET/HEAD only, query string kept. Static behaviour only: the backend
+    // behaviours never run the function. Refused with isSpa=true. Absent =
+    // the function code is unchanged.
+    const stripTrailingSlash = resolveStripTrailingSlash(
+      process.env['stripTrailingSlash'],
+      isSpa,
+      process.env['stripTrailingSlashExclude'],
     );
 
     // Migration support — when truthy (default), create a sibling Lambda that
@@ -1227,6 +1239,7 @@ exports.handler = async (event) => {
       notFound,
       redirects,
       spaEdge,
+      stripTrailingSlash,
     });
     assertFunctionCodeSize('viewer-request', cfFunctionCode);
     const urlRewriteFunction = new cloudfront.Function(

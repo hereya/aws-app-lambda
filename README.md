@@ -9,7 +9,7 @@ Single CDK stack that provisions a fullstack app's runtime + delivery on AWS:
   - `/api/*` → API Gateway origin (`AllowedMethods.ALLOW_ALL`, `CachePolicy.CACHING_DISABLED`, origin-request forwards cookie `hereya_sid` + `Authorization` + `Content-Type`)
   - default `*` → S3 origin (cached, optional SPA fallback to `/index.html` when `isSpa=true`; with `spaEdgeRewrite=true` that fallback is done at the edge on this behavior only)
 - **ACM certificate** in `us-east-1` for `domain` + `www.${domain}`. Two modes: auto-Route 53 (single deploy, `DnsValidatedCertificate` validated against the workspace's hosted zone) or external DNS (two deploys, `RequestCertificate` + `AddTagsToCertificate` + `DescribeCertificate` custom resources). The cert is tagged with `hereya:stackName=<stack>` after creation so that a tag-filtered synth-time lookup can find THIS stack's cert without colliding with unrelated certs for the same hostname elsewhere in the account. **Non-blocking** in external mode — pass 1 completes on the default `*.cloudfront.net` cert and emits the DNS records the operator must add.
-- **CloudFront Function** on the default behavior: `www → apex 301`, the optional `redirects` (301), then URL rewrite (SPA or MPA). With `notFoundPage`, a second function (viewer-response) on the same behavior sets the not-found page's status to 404.
+- **CloudFront Function** on the default behavior: `www → apex 301`, the optional `redirects` (301), the optional `stripTrailingSlash` (301), then URL rewrite (SPA or MPA). With `notFoundPage`, a second function (viewer-response) on the same behavior sets the not-found page's status to 404.
 - **Consolidated Secrets Manager secret** — every `secret://`-prefixed env var collected into one JSON secret. Lambda receives `HEREYA_SECRETS_ARN`; the Lambda is expected to read and inject those values on cold start (see template's `secrets.ts`).
 - **IAM auto-attach** — any env var with key matching `iamPolicy*` / `IAM_POLICY_*` is JSON-parsed and its `Statement[]` is attached to the Lambda role.
 
@@ -49,6 +49,8 @@ Single CDK stack that provisions a fullstack app's runtime + delivery on AWS:
 | `viewerCountryPaths` | no | — | Comma-separated CloudFront path patterns that must receive `CloudFront-Viewer-Country`. **Absent = no extra behavior** |
 | `notFoundPage` | no | — | URI of the site's not-found page in the frontend build (e.g. `/404.html`). Unknown page paths are served that page with status **404** instead of S3's `403 AccessDenied`. Multi-page builds only (refused with `isSpa=true`). **Absent = no change** |
 | `redirects` | no | — | Comma-separated `from -> to` pairs of paths answered with a **301** at the edge, query string kept (e.g. `/old-page -> /, /en/old-page -> /en`). Refused at synth if a source is still a page of the build, the root, a loop or a chain. **Absent = no change** |
+| `stripTrailingSlash` | no | — | `true`: a GET/HEAD for a path ending in `/` (root excepted) gets a **301** to the same path without it, query string kept, so `/docs/` and `/docs` are not indexed as duplicates. Static behavior only; multi-page builds only (refused with `isSpa=true`). See [One URL per page](#one-url-per-page-striptrailingslash). **Absent = no change** |
+| `stripTrailingSlashExclude` | no | — | With `stripTrailingSlash=true`: comma-separated exact paths (`/app/`) or prefixes ending in `*` (`/app/*`) left alone, e.g. a PWA whose scope is `/app/`. **Absent = every trailing-slash path redirects** |
 
 ## Deploy-time migrations — when do they actually run?
 
@@ -323,6 +325,47 @@ redirects: "/old-page -> /, /en/old-page -> /en"
 Out of scope: unknown **asset** paths (`/missing.css`) still get S3's 403, as
 before. The list is fixed at synth, so a page added to the build is only known
 after the next deploy — which is also when it is uploaded.
+
+### One URL per page (`stripTrailingSlash`)
+
+A multi-page build serves `/docs` and `/docs/` with the same page (both are
+rewritten to `docs/index.html`), so search engines see two addresses for one
+page. With `stripTrailingSlash`, the viewer-request function answers
+`301 Moved Permanently` to the slash-less path:
+
+```yaml
+stripTrailingSlash: "true"
+```
+
+- Any path ending in `/` except the root: `/docs/` → `/docs`,
+  `/docs/?a=1` → `/docs?a=1` (query string kept).
+- **GET and HEAD only.** Any other method passes through unchanged (a 301
+  turns a POST into a GET in most clients).
+- Runs of `/` are collapsed in the target (`/a//b/` → `/a/b`, `//` → `/`),
+  so the `Location` is always a path on the same host — never a
+  protocol-relative `//host` (no open redirect).
+- Order: after the `www` redirect and `redirects` (a redirected source with a
+  trailing slash goes straight to its target, one hop), before the not-found
+  handling and the URL rewrite.
+- Backend paths (`/api/*`, `/mcp`, `/oauth/*`, `/.well-known/*`, and any
+  `viewerCountryPaths`) are never redirected: their behaviors do not run the
+  function. A trailing-slash API path reaches the backend as sent.
+- `stripTrailingSlashExclude` keeps some paths as they are: an exact path
+  (`/app/`) or a prefix ending in `*` (`/app/*`), matched on the URI as
+  sent. Use it for a section whose URLs are built on the slash — an
+  installed PWA whose manifest `scope`/`start_url` and service-worker scope
+  are `/app/`: redirecting `/app/` to `/app` would take the page out of
+  its own scope.
+
+  ```yaml
+  stripTrailingSlash: "true"
+  stripTrailingSlashExclude: "/app/*"
+  ```
+- Refused with `isSpa=true`: an SPA serves `/dir/` from `dir/index.html` but
+  `/dir` from the app shell, so the redirect would change the page served.
+
+Your site's own links should point at the slash-less form (e.g. Astro
+`trailingSlash: 'never'`), or each internal click costs a redirect.
 
 ## Alarms — noticing a failure without reading a dashboard
 
