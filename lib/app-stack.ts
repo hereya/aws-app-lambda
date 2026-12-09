@@ -166,6 +166,12 @@ export class AppStack extends cdk.Stack {
     // it, GET/HEAD only, query string kept. Static behaviour only: the backend
     // behaviours never run the function. Refused with isSpa=true. Absent =
     // the function code is unchanged.
+    // Memory of the BucketDeployment handler (MB). Optional, default 1024 (CDK's own default, 128, is
+    // too small for a build with a few MB of media — Runtime.OutOfMemory, then a 1 h stuck stack).
+    const frontendDeploymentMemoryMb = Number(process.env['frontendDeploymentMemoryMb'] || 1024);
+    if (!Number.isInteger(frontendDeploymentMemoryMb) || frontendDeploymentMemoryMb < 128 || frontendDeploymentMemoryMb > 10240) {
+      throw new Error(`frontendDeploymentMemoryMb must be an integer between 128 and 10240 (got ${process.env['frontendDeploymentMemoryMb']})`);
+    }
     const stripTrailingSlash = resolveStripTrailingSlash(
       process.env['stripTrailingSlash'],
       isSpa,
@@ -1504,6 +1510,10 @@ exports.handler = async (event) => {
       ],
       distribution,
       distributionPaths: ['/*'],
+      // CDK's default is 128 MB: the copy (aws s3 sync in the handler) runs out of memory once the
+      // build holds a few MB of video/images, the handler dies without answering CloudFormation, and
+      // the stack waits for the custom resource timeout (1 h) then rolls back. 1024 MB by default.
+      memoryLimit: frontendDeploymentMemoryMb,
     });
 
     // -----------------------------------------------------------------------
