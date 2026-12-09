@@ -274,3 +274,19 @@ describe('stack with stripTrailingSlash', () => {
     );
   });
 });
+
+describe('frontend deployment memory', () => {
+  const memories = (t: ReturnType<typeof synth>) =>
+    Object.values(t.toJSON().Resources ?? {})
+      .filter((r: any) => r.Type === 'AWS::Lambda::Function' && JSON.stringify(r.Properties?.Layers ?? '').includes('AwsCliLayer'))
+      .map((r: any) => r.Properties.MemorySize);
+
+  it('defaults to 1024 MB (CDK default 128 runs out of memory on media)', () => {
+    assert.deepEqual(memories(synth({ hereyaProjectRootDir: makeProject(SITE) })), [1024]);
+  });
+
+  it('frontendDeploymentMemoryMb overrides it, and out-of-range is refused', () => {
+    assert.deepEqual(memories(synth({ hereyaProjectRootDir: makeProject(SITE), frontendDeploymentMemoryMb: '2048' })), [2048]);
+    assert.throws(() => synth({ hereyaProjectRootDir: makeProject(SITE), frontendDeploymentMemoryMb: '64' }), /frontendDeploymentMemoryMb/);
+  });
+});
