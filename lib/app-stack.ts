@@ -41,6 +41,7 @@ import {
   SpaEdgeOptions,
 } from './spa';
 import { resolveStripTrailingSlash } from './trailing-slash';
+import { parsePreservePrefixes, preserveExcludePatterns } from './preserve-prefixes';
 
 export class AppStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
@@ -172,6 +173,11 @@ export class AppStack extends cdk.Stack {
     if (!Number.isInteger(frontendDeploymentMemoryMb) || frontendDeploymentMemoryMb < 128 || frontendDeploymentMemoryMb > 10240) {
       throw new Error(`frontendDeploymentMemoryMb must be an integer between 128 and 10240 (got ${process.env['frontendDeploymentMemoryMb']})`);
     }
+    // Bucket prefixes left alone by deploys — OPT-IN (see lib/preserve-prefixes.ts). Absent = no change.
+    const frontendPreservePrefixes = parsePreservePrefixes(
+      process.env['frontendPreservePrefixes'],
+      distExists(frontendDistDir) ? frontendDistDir : undefined,
+    );
     const stripTrailingSlash = resolveStripTrailingSlash(
       process.env['stripTrailingSlash'],
       isSpa,
@@ -1514,7 +1520,18 @@ exports.handler = async (event) => {
       // build holds a few MB of video/images, the handler dies without answering CloudFormation, and
       // the stack waits for the custom resource timeout (1 h) then rolls back. 1024 MB by default.
       memoryLimit: frontendDeploymentMemoryMb,
+      // Objects under a preserved prefix (opt-in) are neither copied nor pruned: uploaded once, out of
+      // band, they survive every deploy. Served by the default behaviour like any other key.
+      ...(frontendPreservePrefixes.length > 0
+        ? { exclude: preserveExcludePatterns(frontendPreservePrefixes) }
+        : {}),
     });
+
+    // The bucket name, for the out-of-band upload of preserved prefixes. Only emitted when the
+    // feature is on, so the outputs of an existing stack are unchanged.
+    if (frontendPreservePrefixes.length > 0) {
+      new CfnOutput(this, 'frontendBucketName', { value: bucket.bucketName });
+    }
 
     // -----------------------------------------------------------------------
     // 10b. Alarms (opt-in — see `alertTopicArn` in section 1)
