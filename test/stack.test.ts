@@ -290,3 +290,30 @@ describe('frontend deployment memory', () => {
     assert.throws(() => synth({ hereyaProjectRootDir: makeProject(SITE), frontendDeploymentMemoryMb: '64' }), /frontendDeploymentMemoryMb/);
   });
 });
+
+describe('frontendPreservePrefixes', () => {
+  const deployment = (t: ReturnType<typeof synth>) =>
+    Object.values(t.findResources('Custom::CDKBucketDeployment'))[0] as any;
+  const outputs = (t: ReturnType<typeof synth>) => Object.keys(t.toJSON().Outputs ?? {});
+
+  it('absent: no exclude, no bucket-name output (deployment unchanged)', () => {
+    const t = synth({ hereyaProjectRootDir: makeProject(SITE) });
+    assert.equal(deployment(t).Properties.Exclude, undefined);
+    assert.equal(deployment(t).Properties.Prune, true);
+    assert.ok(!outputs(t).includes('frontendBucketName'));
+  });
+
+  it('media/: excluded from copy and prune, bucket name exported', () => {
+    const t = synth({ hereyaProjectRootDir: makeProject(SITE), frontendPreservePrefixes: 'media/, big/files/' });
+    assert.deepEqual(deployment(t).Properties.Exclude, ['media/*', 'big/files/*']);
+    assert.equal(deployment(t).Properties.Prune, true);
+    assert.ok(outputs(t).includes('frontendBucketName'));
+  });
+
+  it('refused when the build itself holds the prefix', () => {
+    assert.throws(
+      () => synth({ hereyaProjectRootDir: makeProject([...SITE, 'media/a.mp4']), frontendPreservePrefixes: 'media/' }),
+      /frontend build contains 'media\/'/,
+    );
+  });
+});
